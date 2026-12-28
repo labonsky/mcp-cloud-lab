@@ -44,7 +44,7 @@ USERS
 [[ $(getent passwd "$unit") == "$unit:"*:/nonexistent:/usr/sbin/nologin && $(id -u "$unit") != 0 ]] ||
     { echo "Unexpected service account: $unit" >&2; exit 1; }
 sandbox=(-p User="$unit" -p Group="$unit" -p NoNewPrivileges=yes -p ProtectHome=yes
-         -p ProtectSystem=strict -p PrivateTmp=disconnected -p RemoveIPC=yes
+         -p ProtectSystem=strict -p PrivateTmp=yes -p RemoveIPC=yes
          -p MemoryMax=512M -p TasksMax=128 -p CPUQuota=100%)
 systemd-run --wait --pipe --collect "${sandbox[@]}" "$python" -I "$app/server.py" --check
 
