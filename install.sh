@@ -16,9 +16,16 @@ if systemctl is-active --quiet "$unit"; then
     exit 1
 fi
 
+mode=
+case "${1-}" in
+    --admin) mode=--admin ;;
+    "") ;;
+    *) echo "Usage: bash install.sh [--admin]" >&2; exit 1 ;;
+esac
+
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    bubblewrap ca-certificates curl python3-venv unzip
+    bubblewrap ca-certificates curl python3-venv unzip sudo
 
 tmp=$(mktemp -d)
 credentials=$(mktemp /run/mcp-cloud-lab.XXXXXXXX)
@@ -43,10 +50,15 @@ u mcp-cloud-lab - "LAB MCP" /nonexistent /usr/sbin/nologin
 USERS
 [[ $(getent passwd "$unit") == "$unit:"*:/nonexistent:/usr/sbin/nologin && $(id -u "$unit") != 0 ]] ||
     { echo "Unexpected service account: $unit" >&2; exit 1; }
-sandbox=(-p User="$unit" -p Group="$unit" -p NoNewPrivileges=yes -p ProtectHome=yes
-         -p ProtectSystem=strict -p PrivateTmp=yes -p RemoveIPC=yes
-         -p MemoryMax=512M -p TasksMax=128 -p CPUQuota=100%)
-systemd-run --wait --pipe --collect "${sandbox[@]}" "$python" -I "$app/server.py" --check
+service=(-p User="$unit" -p Group="$unit" -p MemoryMax=512M -p TasksMax=128 -p CPUQuota=100%)
+if [[ $mode == --admin ]]; then
+    echo "Admin mode grants persistent unrestricted sudo to $unit."
+    bash ./sudo-access.sh "$unit"
+else
+    service+=(-p NoNewPrivileges=yes -p ProtectHome=yes -p ProtectSystem=strict
+              -p PrivateTmp=yes -p RemoveIPC=yes)
+fi
+systemd-run --wait --pipe --collect "${service[@]}" "$python" -I "$app/server.py" ${mode:+"$mode"} --check
 
 read -r -p 'Tunnel ID: ' tunnel </dev/tty
 [[ $tunnel =~ ^tunnel_([a-z0-9]{4}_)?[a-z0-9]{32}$ ]] || { echo 'Invalid tunnel ID.' >&2; exit 1; }
@@ -57,12 +69,12 @@ printf 'CONTROL_PLANE_API_KEY=%s\n' "$key" > "$credentials"
 unset key
 
 # Type=exec waits until systemd has read the environment file and started the binary.
-systemd-run --unit="$unit" --collect -p Type=exec "${sandbox[@]}" \
+systemd-run --unit="$unit" --collect -p Type=exec "${service[@]}" \
     -p RuntimeDirectory="$unit" -p WorkingDirectory="/run/$unit" \
     -p EnvironmentFile="$credentials" \
     "$app/tunnel-client" run --control-plane.tunnel-id "$tunnel" \
     --health.listen-addr 127.0.0.1:0 --health.url-file "/run/$unit/health-url" \
-    --mcp.command "$python -I $app/server.py"
+    --mcp.command "$python -I $app/server.py${mode:+ $mode}"
 rm -f -- "$credentials"
 
 for attempt in {1..45}; do

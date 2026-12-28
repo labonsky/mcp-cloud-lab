@@ -17,7 +17,24 @@ bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; git clone -q --de
 - The installer checks unprivileged Bash before requesting credentials. Wait for `READY`, then connect the tunnel in ChatGPT Plugins. Refresh the tool definition if it still lists three fixed commands. Readiness alone does not verify tool discovery or approval behavior.
 - Stop with `systemctl stop mcp-cloud-lab` or reboot. Rerun the same command to start again. To uninstall after stopping, remove `/opt/mcp-cloud-lab`, delete the dedicated account with `userdel mcp-cloud-lab` and revoke the dedicated key. Shared Debian packages remain installed.
 
-## Shell behavior
+## Optional host administration
+
+The service stays temporary. The sudo rules persist after it stops, even if a later installation step fails. Each rule grants unrestricted passwordless sudo to **every session** of that account. Anyone able to issue commands through the tunnel can act as root on enabled hosts and read credentials. Refresh the ChatGPT plugin tools when changing the server version.
+
+From a verified checkout on the relevant machine:
+
+- On LAB run `sudo bash sudo-access.sh labonsky`. This affects local and SSH logins, including Tailscale SSH.
+- On the VPS stop the previous trial, then run `bash install.sh --admin` as root. The installer configures sudo for `mcp-cloud-lab`, runs Bash directly on the host and tests `sudo -n -k /usr/bin/id -u` before connecting. Bash starts as the service account. Use explicit `sudo -n` for privileged commands.
+- The helper checks syntax, refuses to overwrite a different file and removes a newly installed rule if verification fails. Keep an existing administrator session open until verified.
+
+To revoke, stop the tunnel and run the matching command as root on each host. Check for any separately started privileged jobs. Stopping the service or removing the rule does not reverse prior changes.
+
+- LAB: `rm -- /etc/sudoers.d/99-mcp-cloud-lab-labonsky && visudo -c`
+- VPS: `rm -- /etc/sudoers.d/99-mcp-cloud-lab-mcp-cloud-lab && visudo -c`
+
+Run the installer without flags to return to the sandbox.
+
+## Default shell behavior
 
 - Each call starts a fresh Bash process as the unprivileged service user. Files in the private `/tmp` persist between calls to the same server process. Shell variables and directory changes do not.
 - Bubblewrap isolates the process list and hides the tunnel runtime directory. Host files are read-only, home directories are hidden and the network is shared. No sudo or SSH credentials are configured.
