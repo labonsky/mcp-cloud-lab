@@ -37,7 +37,14 @@ python=$app/venv/bin/python
 "$python" -m pip install --disable-pip-version-check -q 'mcp==1.29.0'
 "$app/tunnel-client" --version
 # Check user namespaces and the shell before prompting for credentials.
-sandbox=(-p DynamicUser=yes -p NoNewPrivileges=yes -p ProtectHome=yes
+# DynamicUser forces RestrictSUIDSGID, which blocks bubblewrap's openat2 on Debian 13.
+systemd-sysusers - <<'USERS'
+u mcp-cloud-lab - "LAB MCP" /nonexistent /usr/sbin/nologin
+USERS
+[[ $(getent passwd "$unit") == "$unit:"*:/nonexistent:/usr/sbin/nologin && $(id -u "$unit") != 0 ]] ||
+    { echo "Unexpected service account: $unit" >&2; exit 1; }
+sandbox=(-p User="$unit" -p Group="$unit" -p NoNewPrivileges=yes -p ProtectHome=yes
+         -p ProtectSystem=strict -p PrivateTmp=disconnected -p RemoveIPC=yes
          -p MemoryMax=512M -p TasksMax=128 -p CPUQuota=100%)
 systemd-run --wait --pipe --collect "${sandbox[@]}" "$python" -I "$app/server.py" --check
 
