@@ -2,16 +2,20 @@
 
 Test whether ChatGPT Work asks for approval on successive calls to one write-capable MCP tool.
 
-## Debian 13
+## Temporary Debian 13 amd64 trial
 
-Run as a regular user with Python 3 and python3-venv installed.
+Create a [tunnel](https://platform.openai.com/settings/organization/tunnels) linked to the ChatGPT workspace. Create a [restricted runtime key](https://platform.openai.com/settings/organization/api-keys) with Tunnels Read and Use in the same organization. Enter both values only at the terminal prompts.
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install 'mcp==1.29.0'
+Run as root with Git installed.
+
+```bash
+bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; git clone -q --depth 1 https://github.com/labonsky/mcp-cloud-lab.git "$d"; bash "$d/install.sh"'
 ```
 
-Use absolute paths to `.venv/bin/python` and `server.py` as the [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) stdio command. Keep tunnel credentials outside the checkout.
+- Installs Python venv support, curl, CA certificates and unzip. Verifies the OpenAI client ZIP against the release checksums and installs under `/opt/mcp-cloud-lab`.
+- Starts one temporary systemd service under a dynamic unprivileged user. The root-only key file in `/run` is removed after startup. The running client retains the key in memory.
+- Wait for `READY`, then connect the tunnel in ChatGPT Plugins. Readiness alone does not verify tool discovery or approval behavior.
+- Stop with `systemctl stop mcp-cloud-lab` or reboot. Rerun the same command to start again. To uninstall after stopping, remove only `/opt/mcp-cloud-lab` and revoke the dedicated key. Shared Debian packages remain installed.
 
 ## Approval test
 
