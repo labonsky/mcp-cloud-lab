@@ -18,7 +18,7 @@ fi
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl python3-venv unzip
+    bubblewrap ca-certificates curl python3-venv unzip
 
 tmp=$(mktemp -d)
 credentials=$(mktemp /run/mcp-cloud-lab.XXXXXXXX)
@@ -36,7 +36,10 @@ python3 -m venv "$app/venv"
 python=$app/venv/bin/python
 "$python" -m pip install --disable-pip-version-check -q 'mcp==1.29.0'
 "$app/tunnel-client" --version
-"$python" -I -c 'import runpy, sys; runpy.run_path(sys.argv[1])' "$app/server.py"
+# Check user namespaces and the shell before prompting for credentials.
+sandbox=(-p DynamicUser=yes -p NoNewPrivileges=yes -p ProtectHome=yes
+         -p MemoryMax=512M -p TasksMax=128 -p CPUQuota=100%)
+systemd-run --wait --pipe --collect "${sandbox[@]}" "$python" -I "$app/server.py" --check
 
 read -r -p 'Tunnel ID: ' tunnel </dev/tty
 [[ $tunnel =~ ^tunnel_([a-z0-9]{4}_)?[a-z0-9]{32}$ ]] || { echo 'Invalid tunnel ID.' >&2; exit 1; }
@@ -47,9 +50,9 @@ printf 'CONTROL_PLANE_API_KEY=%s\n' "$key" > "$credentials"
 unset key
 
 # Type=exec waits until systemd has read the environment file and started the binary.
-systemd-run --unit="$unit" --collect -p Type=exec -p DynamicUser=yes \
+systemd-run --unit="$unit" --collect -p Type=exec "${sandbox[@]}" \
     -p RuntimeDirectory="$unit" -p WorkingDirectory="/run/$unit" \
-    -p EnvironmentFile="$credentials" -p NoNewPrivileges=yes -p ProtectHome=yes \
+    -p EnvironmentFile="$credentials" \
     "$app/tunnel-client" run --control-plane.tunnel-id "$tunnel" \
     --health.listen-addr 127.0.0.1:0 --health.url-file "/run/$unit/health-url" \
     --mcp.command "$python -I $app/server.py"

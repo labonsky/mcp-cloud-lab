@@ -1,30 +1,35 @@
 # mcp-cloud-lab
 
-Test whether ChatGPT Work asks for approval on successive calls to one write-capable MCP tool.
+Run arbitrary Bash commands through a private OpenAI tunnel and measure ChatGPT Work approval prompts. Keep the tunnel restricted to your own workspace. Anyone who can invoke the tool can issue commands, read visible files and reach network services.
 
 ## Temporary Debian 13 amd64 trial
 
 Create a [tunnel](https://platform.openai.com/settings/organization/tunnels) linked to the ChatGPT workspace. Create a [restricted runtime key](https://platform.openai.com/settings/organization/api-keys) with Tunnels Read and Use in the same organization. Enter both values only at the terminal prompts.
 
-Run as root with Git installed.
+Run as root with Git installed. Stop the previous trial first with `systemctl stop mcp-cloud-lab` if it is active.
 
 ```bash
 bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; git clone -q --depth 1 https://github.com/labonsky/mcp-cloud-lab.git "$d"; bash "$d/install.sh"'
 ```
 
-- Installs Python venv support, curl, CA certificates and unzip. Verifies the OpenAI client ZIP against the release checksums and installs under `/opt/mcp-cloud-lab`.
+- Installs bubblewrap, Python venv support, curl, CA certificates and unzip. Verifies the OpenAI client ZIP against the release checksums and installs under `/opt/mcp-cloud-lab`.
 - Starts one temporary systemd service under a dynamic unprivileged user. The root-only key file in `/run` is removed after startup. The running client retains the key in memory.
-- Wait for `READY`, then connect the tunnel in ChatGPT Plugins. Readiness alone does not verify tool discovery or approval behavior.
+- The installer checks unprivileged Bash before requesting credentials. Wait for `READY`, then connect the tunnel in ChatGPT Plugins. Refresh the tool definition if it still lists three fixed commands. Readiness alone does not verify tool discovery or approval behavior.
 - Stop with `systemctl stop mcp-cloud-lab` or reboot. Rerun the same command to start again. To uninstall after stopping, remove only `/opt/mcp-cloud-lab` and revoke the dedicated key. Shared Debian packages remain installed.
+
+## Shell behavior
+
+- Each call starts a fresh Bash process as the temporary systemd user. Files in the private `/tmp` persist between calls to the same server process. Shell variables and directory changes do not.
+- Bubblewrap isolates the process list and hides the tunnel runtime directory. Host files are read-only, home directories are hidden and the network is shared. No sudo or SSH credentials are configured.
+- The tool returns the exit code, stdout and stderr. It stops a command after 30 seconds (124) or 64 KiB of combined output (125). The service shares a 512 MiB memory limit and one CPU's worth of time.
+- Stopping the service removes the temporary workspace. It does not undo external changes made over the network.
 
 ## Approval test
 
-In a fresh Work conversation with the plugin enabled, call `run_shell` separately for each command. Record each approval prompt and exit code.
+With the updated plugin enabled, call `run_shell` three times. Count approval prompts separately from command results.
 
 1. `id -u` should return a nonzero user ID.
-2. `printf 'ok' > probe` should succeed silently.
-3. `cat probe` should return `ok`.
+2. `printf '%s' "$((6*7))" > approval-test` should succeed silently.
+3. `cat approval-test && rm approval-test` should return `42` and remove the test file.
 
-The tool accepts only these exact commands. A new server process gets a fresh temporary directory. If the read fails, check whether the tunnel restarted the process between calls. This test cannot establish approval behavior for arbitrary commands, sudo or SSH.
-
-Stop the tunnel client to disconnect. Normal server exit removes the temporary directory. Reset the plugin permission in ChatGPT after testing.
+If the command input still has an enum, the plugin is using the previous definition. A successful test only verifies approval behavior for these calls.
