@@ -2,24 +2,35 @@
 
 Run arbitrary Bash commands through a private OpenAI tunnel and measure ChatGPT Work approval prompts. Keep the tunnel restricted to your own workspace. Anyone who can invoke the tool can issue commands, read visible files and reach network services.
 
-## Temporary Debian 13 amd64 trial
+## Debian 13 amd64 setup
 
 Create a [tunnel](https://platform.openai.com/settings/organization/tunnels) linked to the ChatGPT workspace. Create a [restricted runtime key](https://platform.openai.com/settings/organization/api-keys) with Tunnels Read and Use in the same organization. Enter both values only at the terminal prompts.
 
-Run as root with Git installed. Stop the previous trial first with `systemctl stop mcp-cloud-lab` if it is active.
+For a new installation, use a root terminal with Git installed. Stop any previous instance from a separate session before reinstalling.
+
+- For persistent administration, run `bash install.sh --admin --persistent` from a verified checkout. This enables root access through sudo and starts the tunnel at boot. Keep a separate way to log in.
+- For a temporary sandbox trial, use the following command.
 
 ```bash
 bash -c 'set -e; d=$(mktemp -d); trap "rm -rf -- \"$d\"" EXIT; git clone -q --depth 1 https://github.com/labonsky/mcp-cloud-lab.git "$d"; bash "$d/install.sh"'
 ```
 
 - Installs bubblewrap, Python venv support, curl, CA certificates and unzip. Verifies the OpenAI client ZIP against the release checksums and installs under `/opt/mcp-cloud-lab`.
-- Starts one temporary systemd service under the dedicated non-login account `mcp-cloud-lab`. The account persists across reboots. Debian 13 systemd blocks the `openat2` call required by Bubblewrap when using `DynamicUser=yes`. The root-only key file in `/run` is removed after startup. The running client retains the key in memory.
+- The trial starts one temporary systemd service under the dedicated non-login account `mcp-cloud-lab`. The account persists across reboots. Debian 13 systemd blocks the `openat2` call required by Bubblewrap when using `DynamicUser=yes`. The root-only key file in `/run` is removed after startup. The running client retains the key in memory.
 - The installer checks unprivileged Bash before requesting credentials. Wait for `READY`, then connect the tunnel in ChatGPT Plugins. Refresh the tool definition if it still lists three fixed commands. Readiness alone does not verify tool discovery or approval behavior.
-- Stop with `systemctl stop mcp-cloud-lab` or reboot. Rerun the same command to start again. To uninstall after stopping, remove `/opt/mcp-cloud-lab`, delete the dedicated account with `userdel mcp-cloud-lab` and revoke the dedicated key. Shared Debian packages remain installed.
+- Stop the trial with `systemctl stop mcp-cloud-lab` or reboot. Rerun the same command to start again. To uninstall after stopping, remove `/opt/mcp-cloud-lab`, delete the dedicated account with `userdel mcp-cloud-lab` and revoke the dedicated key. Shared Debian packages remain installed.
+
+## Persistent service
+
+- The system unit runs as the dedicated account after network startup. It retries 10 seconds after an unexpected exit. An explicit stop stays in effect until the next start or reboot.
+- The installer stores both connection values in root-only `/etc/mcp-cloud-lab/tunnel.env` (0600). Keep this file private. The current service can read credentials through sudo.
+- Check `systemctl is-enabled mcp-cloud-lab`, `systemctl is-active mcp-cloud-lab` and, as root, `curl -fsS "$(cat /run/mcp-cloud-lab/health-url)/readyz"`. If startup fails, inspect the journal locally. A readiness timeout leaves the persistent unit enabled for retries.
+- Restart from a separate terminal with `systemctl restart mcp-cloud-lab`. This disconnects active tool calls.
+- To disable startup and disconnect, run `systemctl disable --now mcp-cloud-lab`. Before reverting to a trial, remove `/etc/systemd/system/mcp-cloud-lab.service` and `/etc/mcp-cloud-lab/tunnel.env`, then run `systemctl daemon-reload`. Revoke the dedicated key if retiring the tunnel.
 
 ## Optional host administration
 
-The service stays temporary. The sudo rules persist after it stops, even if a later installation step fails. Each rule grants unrestricted passwordless sudo to **every session** of that account. Anyone able to issue commands through the tunnel can act as root on enabled hosts and read credentials. Refresh the ChatGPT plugin tools when changing the server version.
+The sudo rules persist after it stops, even if a later installation step fails. Each rule grants unrestricted passwordless sudo to **every session** of that account. Anyone able to issue commands through the tunnel can act as root on enabled hosts and read credentials. Refresh the ChatGPT plugin tools when changing the server version.
 
 From a verified checkout on the relevant machine:
 
@@ -32,7 +43,7 @@ To revoke, stop the tunnel and run the matching command as root on each host. Ch
 - LAB: `rm -- /etc/sudoers.d/99-mcp-cloud-lab-labonsky && visudo -c`
 - VPS: `rm -- /etc/sudoers.d/99-mcp-cloud-lab-mcp-cloud-lab && visudo -c`
 
-Run the installer without flags to return to the sandbox.
+After removing any persistent unit, run the installer without flags to return to the sandbox.
 
 ## Default shell behavior
 

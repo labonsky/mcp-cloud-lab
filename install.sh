@@ -17,11 +17,18 @@ if systemctl is-active --quiet "$unit"; then
 fi
 
 mode=
-case "${1-}" in
+persistent=no
+case "$*" in
+    "--admin --persistent") mode=--admin; persistent=yes ;;
     --admin) mode=--admin ;;
     "") ;;
-    *) echo "Usage: bash install.sh [--admin]" >&2; exit 1 ;;
+    *) echo "Usage: bash install.sh [--admin [--persistent]]" >&2; exit 1 ;;
 esac
+unit_file=/etc/systemd/system/$unit.service
+if [[ $persistent == no && -e $unit_file ]]; then
+    echo "Remove the persistent service before running a temporary trial." >&2
+    exit 1
+fi
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -68,13 +75,25 @@ printf '\n'
 printf 'CONTROL_PLANE_API_KEY=%s\n' "$key" > "$credentials"
 unset key
 
-# Type=exec waits until systemd has read the environment file and started the binary.
-systemd-run --unit="$unit" --collect -p Type=exec "${service[@]}" \
-    -p RuntimeDirectory="$unit" -p WorkingDirectory="/run/$unit" \
-    -p EnvironmentFile="$credentials" \
-    "$app/tunnel-client" run --control-plane.tunnel-id "$tunnel" \
-    --health.listen-addr 127.0.0.1:0 --health.url-file "/run/$unit/health-url" \
-    --mcp.command "$python -I $app/server.py${mode:+ $mode}"
+lifetime=temporary
+if [[ $persistent == yes ]]; then
+    lifetime=persistent
+    printf 'CONTROL_PLANE_TUNNEL_ID=%s\n' "$tunnel" >> "$credentials"
+    install -d -m 700 "/etc/$unit"
+    install -m 600 "$credentials" "/etc/$unit/tunnel.env"
+    install -m 644 "$unit.service" "$unit_file"
+    systemd-analyze verify "$unit_file"
+    systemctl daemon-reload
+    systemctl enable --now "$unit.service"
+else
+    # Type=exec waits until systemd has read the environment file and started the binary.
+    systemd-run --unit="$unit" --collect -p Type=exec "${service[@]}" \
+        -p RuntimeDirectory="$unit" -p WorkingDirectory="/run/$unit" \
+        -p EnvironmentFile="$credentials" \
+        "$app/tunnel-client" run --control-plane.tunnel-id "$tunnel" \
+        --health.listen-addr 127.0.0.1:0 --health.url-file "/run/$unit/health-url" \
+        --mcp.command "$python -I $app/server.py${mode:+ $mode}"
+fi
 rm -f -- "$credentials"
 
 for attempt in {1..45}; do
@@ -83,12 +102,12 @@ for attempt in {1..45}; do
         url=$(<"/run/$unit/health-url")
         if [[ $url =~ ^http://127\.0\.0\.1:[0-9]+/?$ ]] &&
            curl --noproxy '*' -fs --max-time 2 "${url%/}/readyz" >/dev/null; then
-            echo "READY  $unit (temporary). Stop with systemctl stop $unit"
+            echo "READY  $unit ($lifetime). Stop with systemctl stop $unit"
             exit 0
         fi
     fi
     sleep 1
 done
 echo "Tunnel not ready. Inspect locally with journalctl -u $unit -n 30 --no-pager" >&2
-systemctl stop "$unit" 2>/dev/null || true
+if [[ $persistent == no ]]; then systemctl stop "$unit" 2>/dev/null || true; fi
 exit 1

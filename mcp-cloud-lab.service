@@ -1,0 +1,22 @@
+[Unit]
+Description=LAB MCP administration tunnel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=mcp-cloud-lab
+Group=mcp-cloud-lab
+RuntimeDirectory=mcp-cloud-lab
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/mcp-cloud-lab
+EnvironmentFile=/etc/mcp-cloud-lab/tunnel.env
+ExecStart=/opt/mcp-cloud-lab/tunnel-client run --control-plane.tunnel-id ${CONTROL_PLANE_TUNNEL_ID} --health.listen-addr 127.0.0.1:0 --health.url-file /run/mcp-cloud-lab/health-url --mcp.command "/opt/mcp-cloud-lab/venv/bin/python -I /opt/mcp-cloud-lab/server.py --admin"
+Restart=always
+RestartSec=10s
+MemoryMax=512M
+TasksMax=128
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target
