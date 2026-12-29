@@ -12,6 +12,10 @@ From a reviewed checkout in a VPS root terminal, choose one mode. Stop an existi
 | `bash install.sh --admin` | Temporary host shell with persistent passwordless sudo |
 | `bash install.sh --admin --persistent` | Host administration with automatic startup and root-only connection settings |
 
+After installing packages and downloading the client, the installer asks for the tunnel ID and API key. It checks their format before granting sudo. The admin self-test runs after the grant. Persistent mode starts the service and enables it at boot only once it is ready.
+
+If a later step fails or you press Ctrl-C, the installer stops the service, removes a sudo rule it added and restores the previous app files, settings and unit. A rule that existed before the run stays. A restored service remains stopped until you run `systemctl start mcp-cloud-lab`. Installed packages and the service account remain. If rollback is incomplete, the message names the root-only directory under `/opt` that holds the previous files. It can contain the old key. After SIGKILL or power loss, look for `/opt/.mcp-cloud-lab.*` and check the sudo rule yourself.
+
 For LAB access, run `sudo bash sudo-access.sh labonsky` on LAB and apply the guide’s tailnet rules. The helper accepts only the project login and service account.
 
 - Wait for readiness, refresh plugin tools and verify `run_shell` with `id -un`. Use explicit `sudo -n` in admin mode.
