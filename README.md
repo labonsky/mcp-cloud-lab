@@ -16,4 +16,5 @@ For LAB access, run `sudo bash sudo-access.sh labonsky` on LAB and apply the gui
 
 - Wait for readiness, refresh plugin tools and verify `run_shell` with `id -un`. Use explicit `sudo -n` in admin mode.
 - Each call starts fresh Bash in a shared temporary workspace. Limits are 30 seconds and 64 KiB of combined output.
+- On timeout (124) or overflow (125), admin mode sends SIGKILL to the local command session, including sudo children. Detached sessions and remote jobs can continue. Check state before retrying. Run long writes as monitored jobs outside that session.
 - Stop a trial with `systemctl stop mcp-cloud-lab`. For persistent access use `systemctl disable --now mcp-cloud-lab`. Follow [revocation steps](https://labonsky.com/applications/mcp-cloud-lab#revoke-access) on both hosts before returning to sandbox mode.

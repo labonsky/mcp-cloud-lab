@@ -32,7 +32,7 @@ fi
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    bubblewrap ca-certificates curl python3-venv unzip sudo
+    bubblewrap ca-certificates curl procps python3-venv unzip sudo
 
 tmp=$(mktemp -d)
 credentials=$(mktemp /run/mcp-cloud-lab.XXXXXXXX)

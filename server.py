@@ -17,6 +17,33 @@ MAX_OUTPUT = 65536
 ADMIN = "--admin" in sys.argv[1:]
 
 
+def stop_command(pid: int) -> bool:
+    # The unreaped session leader reserves this ID. A local timeout(1) wrapper
+    # can create another process group, and killpg can miss sudo children.
+    if ADMIN:
+        try:
+            helper = subprocess.Popen(
+                ["/usr/bin/sudo", "-n", "/usr/bin/pkill", "-KILL", "-s", str(pid)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            if helper.wait(timeout=2) == 0:
+                return True
+        except subprocess.TimeoutExpired:
+            try:
+                helper.kill()
+            except OSError:
+                pass
+        except OSError:
+            pass
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return False
+    return not ADMIN
+
+
 def execute(command: str, directory: str) -> dict[str, int | str]:
     if os.geteuid() == 0:
         raise PermissionError("Run as an unprivileged user.")
@@ -32,12 +59,14 @@ def execute(command: str, directory: str) -> dict[str, int | str]:
     output = {"stdout": bytearray(), "stderr": bytearray()}
     deadline = time.monotonic() + TIMEOUT
     remaining = MAX_OUTPUT
-    with subprocess.Popen(
+    process = subprocess.Popen(
         args, cwd=directory, start_new_session=True,
         env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": directory if ADMIN else "/tmp",
              "LANG": "C.UTF-8"},
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    ) as process, selectors.DefaultSelector() as streams:
+    )
+    # Popen.__exit__ would wait indefinitely if privileged cleanup failed.
+    with process.stdout, process.stderr, selectors.DefaultSelector() as streams:
         streams.register(process.stdout, selectors.EVENT_READ, "stdout")
         streams.register(process.stderr, selectors.EVENT_READ, "stderr")
         try:
@@ -56,12 +85,15 @@ def execute(command: str, directory: str) -> dict[str, int | str]:
                         raise OverflowError
             code = process.wait(timeout=max(0, deadline - time.monotonic()))
         except (TimeoutError, subprocess.TimeoutExpired, OverflowError) as error:
+            stopped = stop_command(process.pid)
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                stopped = False
             code = 125 if isinstance(error, OverflowError) else 124
             output["stderr"].extend(b"\nOutput limit exceeded" if code == 125 else b"\nTimed out")
+            if not stopped:
+                output["stderr"].extend(b"\nCleanup incomplete. Check for running commands before retrying.")
     return {"exit_code": code, **{k: v.decode(errors="replace") for k, v in output.items()}}
 
 
